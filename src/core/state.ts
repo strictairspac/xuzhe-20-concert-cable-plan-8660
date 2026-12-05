@@ -1,12 +1,29 @@
 import { fields, seedRecords } from '../domain/records'
 import { controls } from '../domain/controls'
+import {
+  addShiftReport,
+  buildDemoReconciliation,
+  createReconciliationBook,
+  getHandoverLines,
+  normalizeReconciliationBook,
+  submitRuling,
+  type ReconciliationBook,
+  type RulingInput,
+  type ShiftReportInput,
+} from '../domain/shiftReconciliation'
 import { readState, writeState } from './storage'
 import { createSnapshot } from './snapshots'
 import { validateFields } from './validation'
 import type { Item, Parameters, Role, State } from './types'
 
+function normalizeState(data: State): State {
+  return { ...data, reconciliation: normalizeReconciliationBook(data.reconciliation) }
+}
+
+type BookMutation = { book: ReconciliationBook; error?: string }
+
 export function createWorkspace() {
-  let current: State = readState() ?? { items: structuredClone(seedRecords), runs: [], handoffs: [], role: 'operator' }
+  let current: State = normalizeState(readState() ?? { items: structuredClone(seedRecords), runs: [], handoffs: [], role: 'operator' })
   const observers = new Set<() => void>()
 
   function commit(next: State) {
@@ -18,12 +35,34 @@ export function createWorkspace() {
     return error
   }
 
+  function syncFromStorage() {
+    const latest = readState()
+    if (!latest) return
+    current = normalizeState(latest)
+    for (const refresh of observers) refresh()
+  }
+
+  async function transactBook(mutate: (state: State) => BookMutation): Promise<string> {
+    const execute = () => {
+      const latest = normalizeState(readState() ?? current)
+      const outcome = mutate(latest)
+      if (outcome.error && outcome.book === latest.reconciliation) return outcome.error
+      const error = commit({ ...latest, reconciliation: outcome.book })
+      return error || outcome.error || ''
+    }
+    if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+      return navigator.locks.request('xuzhe-shift-workspace-v1', execute)
+    }
+    return execute()
+  }
+
   return {
     state: () => current,
     subscribe(refresh: () => void) {
       observers.add(refresh)
       return () => { observers.delete(refresh) }
     },
+    syncFromStorage,
     role(role: Role) { return commit({ ...current, role }) },
     save(source: Item) {
       if (current.role !== 'operator') return '当前身份仅可查看原始记录。'
@@ -58,6 +97,33 @@ export function createWorkspace() {
       if (current.handoffs.some(handoff => handoff.runId === runId)) return '这份记录已签发。'
       const handoffs = [{ runId, at: new Date().toISOString(), note: note.trim() }, ...current.handoffs]
       return commit({ ...current, handoffs })
+    },
+    async addShiftReport(input: ShiftReportInput) {
+      if (current.role !== 'operator') return '当前身份仅可录入报工。'
+      return transactBook(state => {
+        if (state.role !== 'operator') return { book: state.reconciliation ?? createReconciliationBook(), error: '当前身份仅可录入报工。' }
+        const run = state.runs.find(item => item.id === input.handoffId)
+        const handoff = state.handoffs.find(item => item.runId === input.handoffId)
+        if (!run || !handoff) return { book: state.reconciliation ?? createReconciliationBook(), error: '请先在“布线交接”中签发这份演算，再按交接长度报工。' }
+        return addShiftReport(state.reconciliation ?? createReconciliationBook(), getHandoverLines(run), input)
+      })
+    },
+    async ruleShiftSegment(input: RulingInput) {
+      if (current.role !== 'reviewer') return '请切换到复核员后裁定。'
+      return transactBook(state => {
+        if (state.role !== 'reviewer') return { book: state.reconciliation ?? createReconciliationBook(), error: '请切换到复核员后裁定。' }
+        return submitRuling(state.reconciliation ?? createReconciliationBook(), input)
+      })
+    },
+    async loadDemoShiftReports(handoffId: string) {
+      if (current.role !== 'operator') return '当前身份仅可录入演练报工。'
+      return transactBook(state => {
+        if (state.role !== 'operator') return { book: state.reconciliation ?? createReconciliationBook(), error: '当前身份仅可录入演练报工。' }
+        const run = state.runs.find(item => item.id === handoffId)
+        const handoff = state.handoffs.find(item => item.runId === handoffId)
+        if (!run || !handoff) return { book: state.reconciliation ?? createReconciliationBook(), error: '请先签发一份交接再载入演练报工。' }
+        return buildDemoReconciliation(state.reconciliation ?? createReconciliationBook(), handoffId, getHandoverLines(run))
+      })
     },
   }
 }

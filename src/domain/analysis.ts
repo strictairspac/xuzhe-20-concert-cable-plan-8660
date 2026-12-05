@@ -9,6 +9,7 @@ export function evaluate(items: Item[], parameters: Parameters): Result {
   })).filter(edge => edge.from !== edge.to && (parameters.north !== '封闭' || edge.path !== '北通道'))
   const signals = items.filter(item => item.values.type === '线路').sort((a, b) => Number(a.values.quota) - Number(b.values.quota))
   const occupation = new Map<string, number>()
+  const routes: NonNullable<Result['routes']> = []
   let count = 0
   let longest = 0
   const findings: Finding[] = []
@@ -24,6 +25,15 @@ export function evaluate(items: Item[], parameters: Parameters): Result {
     for (const edge of path.edges) occupation.set(edge.id, (occupation.get(edge.id) ?? 0) + 1)
     count++
     longest = Math.max(longest, path.meters)
+    routes.push({
+      lineId: signal.id,
+      lineName: signal.name,
+      from,
+      to,
+      meters: path.meters,
+      edgeIds: path.edges.map(edge => edge.id),
+      edgeLabels: path.edges.map(edge => edge.label),
+    })
     findings.push({ id: signal.id, title: signal.name, detail: path.edges.map(edge => edge.label).join(' → '), value: path.meters + ' m', tone: 'good' })
   }
   const open = signals.length - count
@@ -36,6 +46,7 @@ export function evaluate(items: Item[], parameters: Parameters): Result {
       { label: '满槽', value: String(edges.filter(edge => occupation.get(edge.id) === edge.quota).length), detail: '没有剩余线位' },
     ],
     findings,
+    routes,
     plot: { title: '启用线槽的占位与容量', unit: '根', variant: 'stack', marks: edges.map(edge => ({ label: edge.label, value: occupation.get(edge.id) ?? 0, limit: edge.quota })) },
   }
 }

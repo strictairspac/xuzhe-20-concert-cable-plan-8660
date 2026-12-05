@@ -29,6 +29,7 @@ export default function Handoff() {
           <div className="actions action-row">
             {!signed && <Button primary disabled={role !== 'reviewer'} onClick={() => setError(workspace.sign(run.id, note))}>{meta.handoff}</Button>}
             <Button onClick={() => exportHandoff(run, signed)} disabled={!signed || role === 'reader'}>导出凭证</Button>
+            {signed && <Link className="app-link" to="/shift-check">核对各班铺线米数 →</Link>}
           </div>
           {error && <p className="feedback" role="alert">{error}</p>}
           {!signed && role !== 'reviewer' && <p>请切换到复核员签发。</p>}

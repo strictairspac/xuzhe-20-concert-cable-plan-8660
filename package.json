@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "check": "tsc --noEmit",
+    "test:shift": "node --experimental-strip-types scripts/shift-reconciliation.test.ts",
+    "test": "npm run check && npm run test:shift",
     "build": "npm run check && vite build",
     "preview": "vite preview"
   },

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 import type { Role } from './core/types'
-import { meta, roles, routes } from './core/workspace'
+import { meta, roles, navItems } from './core/workspace'
 import { useWorkspace, workspace } from './store'
 import WorkspaceRoutes from './router'
 
@@ -12,7 +12,7 @@ export default function Shell() {
     <header className="masthead">
       <Link className="brand" to="/"><span className="brand-mark" aria-hidden="true">{meta.brand.slice(0, 1)}</span>{meta.brand}</Link>
       <nav aria-label="业务模块">
-        {routes.map((path, index) => <NavLink key={path} to={path} end>{meta.modules[index]}</NavLink>)}
+        {navItems.map(item => <NavLink key={item.path} to={item.path} end={item.path === '/'}>{item.label}</NavLink>)}
       </nav>
       <label className="switch-role">演示身份<select value={role} onChange={event => setError(workspace.role(event.target.value as Role))}>
         {roles.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
